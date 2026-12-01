@@ -16,18 +16,225 @@ Btree::Btree() : root(new Bnode_leaf), size(0) {
 
 Btree::~Btree() {
     // Don't forget to deallocate memory
+    vector<Bnode*> nodes;
+    nodes.push_back(root);
+    while (!nodes.empty()){
+        Bnode* node = nodes.back();
+        nodes.pop_back();
+        Bnode_inner* innerNode = dynamic_cast<Bnode_inner*>(node);
+        if (innerNode){
+            for (int i = 0; i < innerNode -> getNumChildren(); ++i)
+                nodes.push_back(innerNode -> getChild(i));
+            delete innerNode;
+        } else{
+            delete dynamic_cast<Bnode_leaf*>(node);
+        }
+    }
 }
 
 bool Btree::insert(VALUETYPE value) {
     // TODO: Implement this
+    if (search(value))
+        return false;
+    Bnode* node = root;
+    while (Bnode_inner* innerNode = dynamic_cast<Bnode_inner*>(node))
+        node = innerNode -> getChild(innerNode -> find_value_gt(value));
+    Bnode_leaf* leafNode = dynamic_cast<Bnode_leaf*>(node);
+    if (leafNode -> getNumValues() < BTREE_LEAF_SIZE){
+        leafNode -> insert(value);
+    } else{
+        Bnode_leaf* newLeafNode = leafNode -> split(value);
+        VALUETYPE separator = newLeafNode -> get(0);
+        Bnode* left = leafNode;
+        Bnode* right = newLeafNode;
+        while (left -> parent){
+            Bnode_inner* parentNode = left -> parent;
+            if (parentNode -> getNumValues() < BTREE_FANOUT - 1){
+                int index = parentNode -> insert(separator);
+                parentNode -> insert(right, index + 1);
+                right -> parent = parentNode;
+                right = nullptr;
+                break;
+            }
+            VALUETYPE promoted;
+            Bnode_inner* newInnerNode = parentNode -> split(promoted, separator, right);
+            left = parentNode;
+            right = newInnerNode;
+            separator = promoted;
+        }
+        if (right){
+            Bnode_inner* newRootNode = new Bnode_inner;
+            newRootNode -> insert(separator);
+            newRootNode -> insert(left, 0);
+            newRootNode -> insert(right, 1);
+            left -> parent = newRootNode;
+            right -> parent = newRootNode;
+            root = newRootNode;
+        }
+    }
+    ++size;
+    return true;
 }
 
 bool Btree::remove(VALUETYPE value) {
     // TODO: Implement this
+    Bnode* node = root;
+    while (Bnode_inner* innerNode = dynamic_cast<Bnode_inner*>(node))
+        node = innerNode -> getChild(innerNode -> find_value_gt(value));
+    Bnode_leaf* leafNode = dynamic_cast<Bnode_leaf*>(node);
+    int index = -1;
+    for (int i = 0; i < leafNode -> getNumValues(); ++i){
+        if (leafNode -> get(i) == value){
+            index = i;
+            break;
+        }
+    }
+    if (index == -1)
+        return false;
+    Data* remaining[BTREE_LEAF_SIZE];
+    int count = 0;
+    Data* removed = leafNode -> getData(index);
+    for (int i = 0; i < leafNode -> getNumValues(); ++i){
+        if (i != index)
+            remaining[count++] = leafNode -> getData(i);
+    }
+    leafNode -> clear();
+    for (int i = 0; i < count; ++i)
+        leafNode -> insert(remaining[i]);
+    delete removed;
+    --size;
+    auto refresh = [](Bnode* current){
+        while (current -> parent){
+            Bnode_inner* parent = current -> parent;
+            int childIndex = parent -> find_child(current);
+            assert(childIndex >= 0);
+            if (childIndex > 0){
+                Bnode* firstNode = current;
+                while (Bnode_inner* innerNode = dynamic_cast<Bnode_inner*>(firstNode))
+                    firstNode = innerNode -> getChild(0);
+                Bnode_leaf* firstLeafNode = dynamic_cast<Bnode_leaf*>(firstNode);
+                assert(firstLeafNode && firstLeafNode -> getNumValues() > 0);
+                parent -> replace_value(firstLeafNode -> get(0), childIndex - 1);
+                return;
+            }
+            current = parent;
+        }
+    };
+    if (leafNode == root)
+        return true;
+    if (leafNode -> getNumValues() >= LEAF_ORDER){
+        return true;
+    }
+    Bnode_leaf* rightLeafNode = leafNode -> next;
+    Bnode_leaf* leftLeafNode = leafNode -> prev;
+    if (rightLeafNode && rightLeafNode -> getNumValues() > LEAF_ORDER){
+        leafNode -> redistribute(rightLeafNode);
+        refresh(rightLeafNode);
+        return true;
+    }
+    if (leftLeafNode && leftLeafNode -> getNumValues() > LEAF_ORDER){
+        leftLeafNode -> redistribute(leafNode);
+        refresh(leafNode);
+        return true;
+    }
+    Bnode_leaf* left = leafNode;
+    Bnode_leaf* right = rightLeafNode;
+    if (!right){
+        left = leftLeafNode;
+        right = leafNode;
+    }
+    assert(left && right);
+    Bnode_inner* parentNode = right -> parent;
+    int deleteIndex = parentNode -> find_child(right);
+    assert(deleteIndex >= 0);
+    if (right -> getNumValues() > 0){
+        left -> merge(right);
+    } else{
+        left -> next = right -> next;
+        if (left ->next)
+            left -> next -> prev = left;
+    }
+    parentNode -> remove_child(deleteIndex);
+    parentNode -> remove_value(deleteIndex == 0 ? 0 : deleteIndex - 1);
+    delete right;
+    if (deleteIndex == 0)
+        refresh(parentNode);
+    Bnode_inner* current = parentNode;
+    while (current){
+        if (current == root){
+            if (current -> getNumValues() == 0){
+                root = current -> getChild(0);
+                root -> parent = nullptr;
+                current -> clear();
+                delete current;
+            }
+            break;
+        }
+        if (current -> getNumValues() >= INNER_ORDER)
+            break;
+        Bnode_inner* grandParentNode = current->parent;
+        int childIndex = grandParentNode -> find_child(current);
+        assert(childIndex >= 0);
+        Bnode_inner* rightSiblingNode = nullptr;
+        Bnode_inner* leftSiblingNode = nullptr;
+        if (childIndex + 1 < grandParentNode -> getNumChildren())
+            rightSiblingNode = dynamic_cast<Bnode_inner*>(grandParentNode -> getChild(childIndex + 1));
+        if (childIndex > 0)
+            leftSiblingNode = dynamic_cast<Bnode_inner*>(grandParentNode -> getChild(childIndex - 1));
+        if (rightSiblingNode && rightSiblingNode -> getNumValues() > INNER_ORDER){
+            current -> redistribute(rightSiblingNode, childIndex);
+            break;
+        }
+        if (leftSiblingNode && leftSiblingNode -> getNumValues() > INNER_ORDER){
+            leftSiblingNode -> redistribute(current, childIndex - 1);
+            break;
+        }
+        if (rightSiblingNode){
+            current -> merge(rightSiblingNode, childIndex);
+            grandParentNode -> remove_child(childIndex + 1);
+            grandParentNode -> remove_value(childIndex);
+            delete rightSiblingNode;
+        } else{
+            assert(leftSiblingNode);
+            if (current -> getNumValues() > 0){
+                leftSiblingNode -> merge(current, childIndex - 1);
+            } else{
+                leftSiblingNode -> insert(grandParentNode -> get(childIndex - 1));
+                for (int i = 0; i < current -> getNumChildren(); ++i){
+                    Bnode* childNode = current -> getChild(i);
+                    leftSiblingNode -> insert(childNode, leftSiblingNode -> getNumChildren());
+                    childNode -> parent = leftSiblingNode;
+                }
+                current -> clear();
+            }
+            grandParentNode -> remove_child(childIndex);
+            grandParentNode -> remove_value(childIndex - 1);
+            delete current;
+        }
+        current = grandParentNode;
+    }
+    return true;
 }
 
 vector<Data*> Btree::search_range(VALUETYPE begin, VALUETYPE end) {
     // TODO: Implement this
+    vector<Data*> result;
+    if (begin > end)
+        return result;
+    Bnode* node = root;
+    while (Bnode_inner* innerNode = dynamic_cast<Bnode_inner*>(node))
+        node = innerNode -> getChild(innerNode -> find_value_gt(begin));
+    Bnode_leaf* leafNode = dynamic_cast<Bnode_leaf*>(node);
+    while (leafNode){
+        for (int i = 0; i < leafNode -> getNumValues(); ++i){
+            if (leafNode -> get(i) > end)
+                return result;
+            if (leafNode -> get(i) >= begin)
+                result.push_back(leafNode -> getData(i));
+        }
+        leafNode = leafNode -> next;
+    }
+    return result;
 }
 
 //

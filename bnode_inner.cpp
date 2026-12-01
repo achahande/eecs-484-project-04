@@ -8,8 +8,17 @@ VALUETYPE Bnode_inner::merge(Bnode_inner* rhs, int parent_idx) {
     assert(rhs->num_values > 0);
 
     // TODO: Implement this
-
-    return -1;
+    VALUETYPE separator = parent -> get(parent_idx);
+    insert(separator);
+    for (int i = 0; i < rhs -> num_values; ++i)
+        insert(rhs -> values[i]);
+    for (int i = 0; i < rhs -> num_children; ++i){
+        Bnode* child = rhs -> children[i];
+        insert(child, num_children);
+        child -> parent = this;
+    }
+    rhs -> clear();
+    return separator;
 }
 
 VALUETYPE Bnode_inner::redistribute(Bnode_inner* rhs, int parent_idx) {
@@ -18,8 +27,31 @@ VALUETYPE Bnode_inner::redistribute(Bnode_inner* rhs, int parent_idx) {
     assert(parent_idx < parent->getNumValues());
 
     // TODO: Implement this
-
-    return -1;
+    vector<VALUETYPE> all_values(values, values + num_values);
+    vector<Bnode*> all_children(children, children + num_children);
+    all_values.push_back(parent -> get(parent_idx));
+    for (int i = 0; i < rhs -> num_values; ++i)
+        all_values.push_back(rhs -> values[i]);
+    for (int i = 0; i < rhs -> num_children; ++i)
+        all_children.push_back(rhs -> children[i]);
+    int leftCount = (int(all_values.size()) - 1) / 2;
+    VALUETYPE separator = all_values[leftCount];
+    clear();
+    rhs -> clear();
+    for (int i = 0; i < leftCount; ++i)
+        insert(all_values[i]);
+    for (int i = 0; i <= leftCount; ++i){
+        insert(all_children[i], num_children);
+        all_children[i] -> parent = this;
+    }
+    for (int i = leftCount + 1; i < int(all_values.size()); ++i)
+        rhs -> insert(all_values[i]);
+    for (int i = leftCount + 1; i < int(all_children.size()); ++i){
+        rhs -> insert(all_children[i], rhs -> num_children);
+        all_children[i] -> parent = rhs;
+    }
+    parent -> replace_value(separator, parent_idx);
+    return separator;
 }
 
 

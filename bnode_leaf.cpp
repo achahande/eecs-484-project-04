@@ -4,6 +4,8 @@ using namespace std;
 
 Bnode_leaf::~Bnode_leaf() {
     // Remember to deallocate memory!!
+    for (int i = 0; i < num_values; ++i)
+        delete values[i];
 
 }
 
@@ -25,14 +27,45 @@ VALUETYPE Bnode_leaf::merge(Bnode_leaf* rhs) {
 
 VALUETYPE Bnode_leaf::redistribute(Bnode_leaf* rhs) {
     // TODO: Implement this
-    return -1;
-
+    Data* all[2 * BTREE_LEAF_SIZE];
+    int count = 0;
+    for (int i = 0; i < num_values; ++i)
+        all[count++] = values[i];
+    for (int i = 0; i < rhs -> num_values; ++i)
+        all[count++] = rhs -> values[i];
+    clear();
+    rhs -> clear();
+    int leftCount = count / 2;
+    for (int i = 0; i < leftCount; ++i)
+        insert(all[i]);
+    for (int i = leftCount; i < count; ++i)
+        rhs -> insert(all[i]);
+    return rhs -> get(0);
 }
 
 Bnode_leaf* Bnode_leaf::split(VALUETYPE insert_value) {
     assert(num_values == BTREE_LEAF_SIZE);
     // TODO: Implement this
-    return nullptr;
+    Data* all[BTREE_LEAF_SIZE];
+    for (int i = 0; i < BTREE_LEAF_SIZE; ++i)
+        all[i] = values[i];
+    Bnode_leaf* rhs = new Bnode_leaf;
+    rhs -> parent = parent;
+    clear();
+    for (int i = 0; i < BTREE_LEAF_SIZE / 2; ++i)
+        insert(all[i]);
+    for (int i = BTREE_LEAF_SIZE / 2; i < BTREE_LEAF_SIZE; ++i)
+        rhs -> insert(all[i]);
+    if (insert_value < rhs -> get(0))
+        insert(insert_value);
+    else
+        rhs -> insert(insert_value);
+    rhs -> next = next;
+    rhs -> prev = this;
+    if (next)
+        next -> prev = rhs;
+    next = rhs;
+    return rhs;
 }
 
 
