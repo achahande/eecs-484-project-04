@@ -7,9 +7,11 @@ VALUETYPE Bnode_inner::merge(Bnode_inner* rhs, int parent_idx) {
     assert(rhs->parent == parent); // can only merge siblings
     assert(rhs->num_values > 0);
 
-    // TODO: Implement this
+    //inserting the parent separator to the merged node
     VALUETYPE separator = parent -> get(parent_idx);
     insert(separator);
+
+    //combine nodes and move the values and children in the right sibling to the left sibling
     for (int i = 0; i < rhs -> num_values; ++i)
         insert(rhs -> values[i]);
     for (int i = 0; i < rhs -> num_children; ++i){
@@ -17,6 +19,7 @@ VALUETYPE Bnode_inner::merge(Bnode_inner* rhs, int parent_idx) {
         insert(child, num_children);
         child -> parent = this;
     }
+
     rhs -> clear();
     return separator;
 }
@@ -26,7 +29,7 @@ VALUETYPE Bnode_inner::redistribute(Bnode_inner* rhs, int parent_idx) {
     assert(parent_idx >= 0);
     assert(parent_idx < parent->getNumValues());
 
-    // TODO: Implement this
+    //combine the values and children of both nodes, as well as the parent separator
     vector<VALUETYPE> all_values(values, values + num_values);
     vector<Bnode*> all_children(children, children + num_children);
     all_values.push_back(parent -> get(parent_idx));
@@ -34,22 +37,29 @@ VALUETYPE Bnode_inner::redistribute(Bnode_inner* rhs, int parent_idx) {
         all_values.push_back(rhs -> values[i]);
     for (int i = 0; i < rhs -> num_children; ++i)
         all_children.push_back(rhs -> children[i]);
+
+    //making the middle value as the new separator
     int leftCount = (int(all_values.size()) - 1) / 2;
     VALUETYPE separator = all_values[leftCount];
     clear();
     rhs -> clear();
+
+    //redistribute the left node with the values and children
     for (int i = 0; i < leftCount; ++i)
         insert(all_values[i]);
     for (int i = 0; i <= leftCount; ++i){
         insert(all_children[i], num_children);
         all_children[i] -> parent = this;
     }
+
+    //redistribute the right node with the values and children
     for (int i = leftCount + 1; i < int(all_values.size()); ++i)
         rhs -> insert(all_values[i]);
     for (int i = leftCount + 1; i < int(all_children.size()); ++i){
         rhs -> insert(all_children[i], rhs -> num_children);
         all_children[i] -> parent = rhs;
     }
+
     parent -> replace_value(separator, parent_idx);
     return separator;
 }
